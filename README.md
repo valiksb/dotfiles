@@ -203,7 +203,7 @@ uv tool install osxphotos
 
 ### One-time Keychain setup
 
-The mount agent reads credentials from the macOS Keychain - no password is stored in any file, argument, or log.
+The mount agent uses `NetFSMountURLSync` (the same API Finder uses internally) to mount the share with credentials from the macOS Keychain - no password is stored in any file, argument, or log.
 Before the mount will work, connect once via Finder:
 
 1. In Finder, press `Cmd+K` (Go > Connect to Server).

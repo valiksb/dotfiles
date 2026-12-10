@@ -1,6 +1,23 @@
 { pkgs, user, ... }:
 
 let
+  # NetFSMountURLSync is the same API Finder uses to mount network shares.
+  # Passing nil for user and password delegates credential lookup to NetFS,
+  # which reads the matching Keychain entry (server Acts-10-4, account photo-export,
+  # protocol smb) stored when the user connects once via Finder.
+  # The mountDir argument mounts at the exact specified path rather than /Volumes.
+  # Reference: NetFS.framework NetFSMountURLSync(3), available since macOS 10.6.
+  # Requires /usr/bin/swift (Xcode Command Line Tools).
+  netfsMountHelper = pkgs.writeText "photos-netfs-mount.swift" ''
+    import Foundation
+    import NetFS
+    let server = URL(string: "smb://photo-export@Acts-10-4/Photos")!
+    let mountAt = URL(fileURLWithPath: "/Users/${user}/SolorzanoPhotos")
+    // nil user/password -> NetFS reads the matching Keychain entry; no secret in args or env
+    let rc = NetFSMountURLSync(server as CFURL, mountAt as CFURL, nil, nil, nil, nil, nil)
+    if rc != 0 { fputs("NetFSMountURLSync failed: \(rc)\n", stderr); exit(1) }
+  '';
+
   photosMount = pkgs.writeShellScript "photos-mount" ''
     export PATH="/sbin:/usr/sbin:/usr/bin:/bin"
 
@@ -21,8 +38,8 @@ let
       exit 0
     fi
 
-    # Credentials are read from the macOS Keychain; no password in args.
-    /sbin/mount_smbfs "//photo-export@Acts-10-4/Photos" "$mount_point"
+    # Mount via NetFS API (reads Keychain; no password in args, env, or logs).
+    /usr/bin/swift ${netfsMountHelper}
   '';
 in
 
