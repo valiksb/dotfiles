@@ -216,6 +216,7 @@ Before the mount will work, connect once via Finder:
 2. Enter `smb://Acts-10-4/Photos` and click Connect.
 3. Enter username `photo-export` and the share password.
 4. Tick **"Remember this password in my keychain"** before clicking Connect.
+5. Eject the `Photos` volume in Finder (or run `diskutil unmount /Volumes/Photos`). The Keychain entry stays saved, and the agent cannot mount the share at `~/SolorzanoPhotos` while Finder still has it mounted.
 
 After that one-time step, `NetFSMountURLSync` reads the credential from Keychain automatically on every subsequent mount. If the Keychain entry is missing or stale, the mount fails without prompting and logs the error to `~/Library/Logs/photos-mount.log`.
 
