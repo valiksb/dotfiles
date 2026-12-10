@@ -5,7 +5,8 @@ let
   # Passing nil for user and password delegates credential lookup to NetFS,
   # which reads the matching Keychain entry (server Acts-10-4, account photo-export,
   # protocol smb) stored when the user connects once via Finder.
-  # The mountDir argument mounts at the exact specified path rather than /Volumes.
+  # MountAtMountDir mounts at the exact mountDir path rather than below it, and
+  # UIOption=NoUI makes a missing Keychain entry fail fast instead of prompting.
   # Reference: NetFS.framework NetFSMountURLSync(3), available since macOS 10.6.
   # Requires /usr/bin/swift (Xcode Command Line Tools).
   netfsMountHelper = pkgs.writeText "photos-netfs-mount.swift" ''
@@ -14,7 +15,12 @@ let
     let server = URL(string: "smb://photo-export@Acts-10-4/Photos")!
     let mountAt = URL(fileURLWithPath: "/Users/${user}/SolorzanoPhotos")
     // nil user/password -> NetFS reads the matching Keychain entry; no secret in args or env
-    let rc = NetFSMountURLSync(server as CFURL, mountAt as CFURL, nil, nil, nil, nil, nil)
+    let openOptions = NSMutableDictionary()
+    openOptions["UIOption"] = "NoUI"
+    let mountOptions = NSMutableDictionary()
+    mountOptions["MountAtMountDir"] = true
+    let rc = NetFSMountURLSync(server as CFURL, mountAt as CFURL, nil, nil,
+                               openOptions as CFMutableDictionary, mountOptions as CFMutableDictionary, nil)
     if rc != 0 { fputs("NetFSMountURLSync failed: \(rc)\n", stderr); exit(1) }
   '';
 

@@ -186,7 +186,7 @@ Home Manager deliberately does not manage `~/.pi/agent` itself, or Pi authentica
 
 Two launchd user agents manage the NAS photo workflow:
 
-- **photos-mount** runs at login, waits up to 60 seconds for a network default route, then mounts `//photo-export@Acts-10-4/Photos` at `~/SolorzanoPhotos` using `mount_smbfs`. It skips the mount if the share is already mounted, and logs to `~/Library/Logs/photos-mount.log`.
+- **photos-mount** runs at login, waits up to 60 seconds for a network default route, then mounts `//photo-export@Acts-10-4/Photos` at `~/SolorzanoPhotos` using `NetFSMountURLSync` (via a small Swift helper run by `/usr/bin/swift`). It skips the mount if the share is already mounted, and logs to `~/Library/Logs/photos-mount.log`.
 - **photo-export** runs daily at 02:00. It first runs the same mount step (skipped if the share is already mounted, logged to `~/Library/Logs/photos-mount.log`), then executes `~/Documents/immich-app/scripts/export_photos.sh`, logging to `~/Library/Logs/photo_export.log`. The export script aborts safely if the share is still not mounted.
 
 The Mac-side Photos mount uses a dedicated NAS user `photo-export` (write access to the Photos share only), with its credential in the Keychain. Immich uses its own separate read-only NAS user named `immich`.
@@ -204,6 +204,12 @@ uv tool install osxphotos
 ### One-time Keychain setup
 
 The mount agent uses `NetFSMountURLSync` (the same API Finder uses internally) to mount the share with credentials from the macOS Keychain - no password is stored in any file, argument, or log.
+The helper runs with `/usr/bin/swift`, so the Xcode Command Line Tools must be installed:
+
+```sh
+xcode-select --install
+```
+
 Before the mount will work, connect once via Finder:
 
 1. In Finder, press `Cmd+K` (Go > Connect to Server).
@@ -211,7 +217,7 @@ Before the mount will work, connect once via Finder:
 3. Enter username `photo-export` and the share password.
 4. Tick **"Remember this password in my keychain"** before clicking Connect.
 
-After that one-time step, `mount_smbfs` reads the credential from Keychain automatically on every subsequent mount.
+After that one-time step, `NetFSMountURLSync` reads the credential from Keychain automatically on every subsequent mount. If the Keychain entry is missing or stale, the mount fails without prompting and logs the error to `~/Library/Logs/photos-mount.log`.
 
 ### macOS permissions
 
