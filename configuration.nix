@@ -22,7 +22,7 @@ let
     fi
 
     # Credentials are read from the macOS Keychain; no password in args.
-    /sbin/mount_smbfs "//valiksb@Acts-10-4/Photos" "$mount_point"
+    /sbin/mount_smbfs "//photo-export@Acts-10-4/Photos" "$mount_point"
   '';
 in
 
