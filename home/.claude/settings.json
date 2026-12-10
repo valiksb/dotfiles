@@ -51,8 +51,6 @@
   "theme": "dark-ansi",
   "agentPushNotifEnabled": true,
   "permissions": {
-    "allow": [
-      "Edit(path:\"**/cbwg-infrastructure/main.tf\")"
-    ]
+    "allow": []
   }
 }
