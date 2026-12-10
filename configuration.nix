@@ -1,4 +1,53 @@
-{ user, ... }:
+{ pkgs, user, ... }:
+
+let
+  # NetFSMountURLSync is the same API Finder uses to mount network shares.
+  # Passing nil for user and password delegates credential lookup to NetFS,
+  # which reads the matching Keychain entry (server Acts-10-4, account photo-export,
+  # protocol smb) stored when the user connects once via Finder.
+  # MountAtMountDir mounts at the exact mountDir path rather than below it, and
+  # UIOption=NoUI makes a missing Keychain entry fail fast instead of prompting.
+  # Reference: NetFS.framework NetFSMountURLSync(3), available since macOS 10.6.
+  # Requires /usr/bin/swift (Xcode Command Line Tools).
+  netfsMountHelper = pkgs.writeText "photos-netfs-mount.swift" ''
+    import Foundation
+    import NetFS
+    let server = URL(string: "smb://photo-export@Acts-10-4/Photos")!
+    let mountAt = URL(fileURLWithPath: "/Users/${user}/SolorzanoPhotos")
+    // nil user/password -> NetFS reads the matching Keychain entry; no secret in args or env
+    let openOptions = NSMutableDictionary()
+    openOptions["UIOption"] = "NoUI"
+    let mountOptions = NSMutableDictionary()
+    mountOptions["MountAtMountDir"] = true
+    let rc = NetFSMountURLSync(server as CFURL, mountAt as CFURL, nil, nil,
+                               openOptions as CFMutableDictionary, mountOptions as CFMutableDictionary, nil)
+    if rc != 0 { fputs("NetFSMountURLSync failed: \(rc)\n", stderr); exit(1) }
+  '';
+
+  photosMount = pkgs.writeShellScript "photos-mount" ''
+    export PATH="/sbin:/usr/sbin:/usr/bin:/bin"
+
+    waited=0
+    until /sbin/route -n get default >/dev/null 2>&1 || [ "$waited" -ge 60 ]; do
+      sleep 5
+      waited=$((waited + 5))
+    done
+
+    mount_point="/Users/${user}/SolorzanoPhotos"
+
+    if [ ! -d "$mount_point" ]; then
+      mkdir -p "$mount_point"
+    fi
+
+    if /sbin/mount | grep -qF " on $mount_point "; then
+      echo "Already mounted at $mount_point"
+      exit 0
+    fi
+
+    # Mount via NetFS API (reads Keychain; no password in args, env, or logs).
+    /usr/bin/swift ${netfsMountHelper}
+  '';
+in
 
 {
   # Determinate already manages the Nix daemon, so nix-darwin shouldn't.
@@ -64,6 +113,29 @@
       "fluidvoice"
       "gcloud-cli"
     ];
+  };
+
+  launchd.user.agents.photos-mount = {
+    command = "${photosMount}";
+    serviceConfig = {
+      RunAtLoad = true;
+      KeepAlive = false;
+      StandardOutPath = "/Users/${user}/Library/Logs/photos-mount.log";
+      StandardErrorPath = "/Users/${user}/Library/Logs/photos-mount.log";
+    };
+  };
+
+  launchd.user.agents.photo-export = {
+    script = ''
+      export PATH="/Users/${user}/.local/bin:/etc/profiles/per-user/${user}/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+      ${photosMount} >>"/Users/${user}/Library/Logs/photos-mount.log" 2>&1 || true
+      exec /Users/${user}/Documents/immich-app/scripts/export_photos.sh
+    '';
+    serviceConfig = {
+      StartCalendarInterval = [{ Hour = 2; Minute = 0; }];
+      StandardOutPath = "/dev/null";
+      StandardErrorPath = "/Users/${user}/Library/Logs/photo_export.log";
+    };
   };
 
   launchd.user.agents.podman-login = {
