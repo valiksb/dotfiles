@@ -27,12 +27,12 @@
       # Optional local overrides: personal NAS settings, folder paths, extra Claude
       # permissions. Copy the template from README.md "Local configuration" section
       # to ~/.config/dotfiles/local.nix and fill in your values.
-      # When the file is absent the config still builds; features that depend on it
-      # (photos agents, podman agent, extra permissions) are simply disabled.
+      # When the file or one of its sections is absent the config still builds;
+      # features that depend on the missing values are simply disabled.
       localConfigPath = "/Users/${user}/.config/dotfiles/local.nix";
       localConfig = if builtins.pathExists localConfigPath
                     then import localConfigPath
-                    else null;
+                    else {};
     in
     {
       darwinConfigurations."mac" = nix-darwin.lib.darwinSystem {
@@ -44,7 +44,7 @@
           {
             home-manager.useGlobalPkgs = true;
             home-manager.useUserPackages = true;
-            home-manager.extraSpecialArgs = { inherit user localConfig; };
+            home-manager.extraSpecialArgs = { inherit user; };
             home-manager.users.${user} = import ./home.nix;
           }
         ];
