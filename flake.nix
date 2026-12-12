@@ -24,10 +24,19 @@
       # The one username line to change if this isn't your machine.
       # bootstrap.sh offers to rewrite this for you if your macOS username differs.
       user = "valiksb";
+      # Optional local overrides: personal NAS settings, folder paths, extra Claude
+      # permissions. Copy the template from README.md "Local configuration" section
+      # to ~/.config/dotfiles/local.nix and fill in your values.
+      # When the file or one of its sections is absent the config still builds;
+      # features that depend on the missing values are simply disabled.
+      localConfigPath = "/Users/${user}/.config/dotfiles/local.nix";
+      localConfig = if builtins.pathExists localConfigPath
+                    then import localConfigPath
+                    else {};
     in
     {
       darwinConfigurations."mac" = nix-darwin.lib.darwinSystem {
-        specialArgs = { inherit user; };
+        specialArgs = { inherit user localConfig; };
         modules = [
           ./configuration.nix
           nix-homebrew.darwinModules.nix-homebrew
