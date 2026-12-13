@@ -30,7 +30,7 @@ Running the switch builds:
 - Editor (Neovim config with the rose-pine moon theme)
 - Terminal (WezTerm config with the rose-pine moon theme and dimmed unfocused windows)
 - Agent configs (Claude, Codex, opencode all share one AGENTS.md)
-- Login agent that starts the Podman machine and self-hosted apps (TeslaMate, Immich) once at login; logs to `~/Library/Logs/podman-login.log`
+- Optional login agents for NAS photo export and self-hosted app startup (Podman, TeslaMate, Immich) - enabled via `local.nix`, see **Local configuration** below
 - Optional Pi theme and local extensions, generic UI settings and model overrides, plus two deliberately pinned third-party Pi packages
 
 ## Prerequisites
@@ -72,8 +72,8 @@ After that, `darwin-rebuild` exists and you're on the normal workflow below.
 Once Nix is installed (`bootstrap.sh` step 1 handles that), you can check that the config builds without touching your system - handy when you have edited something:
 
 ```sh
-nix flake check --no-build
-nix build .#darwinConfigurations.mac.system --dry-run
+nix flake check --impure
+nix build .#darwinConfigurations.mac.system --dry-run --impure
 ```
 
 If you renamed the host label in "Make it yours", substitute your label for `mac` in these commands.
@@ -130,11 +130,106 @@ If you don't use it, just remove it from `brews` in your copy.
 - The `cc` and `co` shell aliases in `home.nix` are high-agency shortcuts: `claude --dangerously-skip-permissions` and `codex --full-auto`.
   They're convenient for me, but know what they do before you use them.
 
+## Local configuration
+
+Personal values (NAS address, folder paths, extra Claude permissions) live outside the repo
+in `~/.config/dotfiles/local.nix`, so a public fork stays clean.
+When the file is absent the config still builds; features that depend on it
+(photos mount agent, photos export agent, podman agent, extra Claude permissions) are simply disabled.
+
+Create the directory and file once, then fill in your own values:
+
+```sh
+mkdir -p ~/.config/dotfiles
+```
+
+Template (copy to `~/.config/dotfiles/local.nix`):
+
+```nix
+{
+  nas = {
+    host = "nas.local";           # NAS hostname or IP
+    photosShare = "Photos";       # SMB share name for the photos share
+    photosUser = "photo-user";    # NAS account for the photos share
+    photosMountPath = "/Users/you/Photos"; # local mount point (full path)
+  };
+  folders = {
+    immichApp = "/Users/you/Documents/immich";    # Immich compose directory
+    teslaMate = "/Users/you/Documents/teslamate"; # TeslaMate compose directory
+  };
+  claude = {
+    # Extra Claude Code allow-permissions added on top of the base settings.
+    # Example: [ ''Edit(path:"**/my-infra/main.tf")'' ]
+    extraAllowPermissions = [];
+  };
+}
+```
+
+After editing the file, run `./rebuild.sh` to apply.
+
+## NAS photo mount and export
+
+Two optional launchd user agents manage the NAS photo workflow.
+They are enabled when `~/.config/dotfiles/local.nix` is present (see **Local configuration** above).
+
+- **photos-mount** runs at login, waits up to 60 seconds for a network default route,
+  then mounts the configured NAS photo share at the configured mount path using
+  `NetFSMountURLSync` (via a small Swift helper run by `/usr/bin/swift`).
+  It skips the mount if the share is already mounted, and logs to
+  `~/Library/Logs/photos-mount.log`.
+- **photos-export** runs daily at 02:00. It first runs the same mount step (skipped if
+  already mounted), then executes `<immichApp>/scripts/export_photos.sh`, logging to
+  `~/Library/Logs/photos-export.log`.
+
+The Photos mount uses a dedicated NAS user (write access to the Photos share only),
+with its credential in the Keychain. Immich uses its own separate read-only NAS user.
+
+### One-time osxphotos install
+
+The export script needs `osxphotos`. `uv` is installed by this config; install `osxphotos` once with:
+
+```sh
+uv tool install osxphotos
+```
+
+`uv` puts the binary in `~/.local/bin`, which is on the photos-export agent's `PATH`.
+
+### One-time Keychain setup
+
+The mount agent uses `NetFSMountURLSync` (the same API Finder uses internally) to mount the
+share with credentials from the macOS Keychain - no password is stored in any file, argument,
+or log.
+The helper runs with `/usr/bin/swift`, so the Xcode Command Line Tools must be installed:
+
+```sh
+xcode-select --install
+```
+
+Before the mount will work, connect once via Finder:
+
+1. In Finder, press `Cmd+K` (Go > Connect to Server).
+2. Enter `smb://nas.local/Photos` (substituting your configured `nas.host` and `nas.photosShare`) and click Connect.
+3. Enter your configured `nas.photosUser` and the share password.
+4. Tick **"Remember this password in my keychain"** before clicking Connect.
+5. Eject the volume in Finder (or `diskutil unmount <mount-path>`). The Keychain entry stays saved,
+   and the agent cannot mount the share while Finder still has it mounted at a different path.
+
+After that one-time step, `NetFSMountURLSync` reads the credential from Keychain automatically on
+every subsequent mount. If the Keychain entry is missing or stale, the mount fails without
+prompting and logs the error to `~/Library/Logs/photos-mount.log`.
+
+### macOS permissions
+
+`osxphotos` reads the Photos library from a background job.
+The first time it runs, macOS may require you to grant **Photos** or **Full Disk Access** to
+the launch agent (or to `osxphotos` itself) in System Settings > Privacy & Security.
+Verify this on the machine after the first activation.
+
 ## Repo tour
 
 - `flake.nix` - the entry point.
   Wires up nixpkgs, nix-darwin, home-manager, and nix-homebrew, and declares the `mac` machine.
-- `configuration.nix` - system-level config: macOS defaults, Homebrew, the Podman login agent.
+- `configuration.nix` - system-level config: macOS defaults, Homebrew, and optional login agents (photos mount, photos export, Podman) enabled by `local.nix`.
 - `home.nix` - user-level config: shell, packages, prompt, and the symlinks described below.
 - `rebuild.sh` - re-applies the config after the first switch.
   Run this every time you make a change.
