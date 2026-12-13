@@ -25,7 +25,7 @@ Running the switch builds:
 
 - System settings (dark mode, key repeat, dock, Finder, trackpad)
 - Homebrew apps (casks and CLI tools)
-- Nix user packages (ripgrep, fd, fzf, jq, lazygit, tesla_auth, Neovim, Hack Nerd Font)
+- Nix user packages (ripgrep, fd, fzf, jq, lazygit, tesla_auth, Neovim, Hack Nerd Font, uv)
 - Shell (zsh, aliases, starship prompt)
 - Editor (Neovim config with the rose-pine moon theme)
 - Terminal (WezTerm config with the rose-pine moon theme and dimmed unfocused windows)
@@ -72,7 +72,7 @@ After that, `darwin-rebuild` exists and you're on the normal workflow below.
 Once Nix is installed (`bootstrap.sh` step 1 handles that), you can check that the config builds without touching your system - handy when you have edited something:
 
 ```sh
-nix flake check --impure
+nix flake check --no-build --impure
 nix build .#darwinConfigurations.mac.system --dry-run --impure
 ```
 
@@ -156,7 +156,7 @@ Template (copy to `~/.config/dotfiles/local.nix`):
     host = "nas.local";           # NAS hostname or IP
     photosShare = "PhotoShare";   # SMB share name for the photos share
     photosUser = "photo-user";    # NAS account for the photos share
-    photosMountPath = "/Users/you/Photos"; # local mount point (full path)
+    photosMountPath = "/Users/you/PhotoShare"; # local mount point (full path)
   };
   folders = {
     immichApp = "/Users/you/Documents/immich";    # Immich compose directory
