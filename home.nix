@@ -1,4 +1,4 @@
-{ config, pkgs, user, localConfig, ... }:
+{ config, pkgs, user, ... }:
 
 let
   dotfiles = "${config.home.homeDirectory}/.dotfiles";
@@ -63,21 +63,8 @@ in
     config.lib.file.mkOutOfStoreSymlink "${dotfiles}/home/.config/nvim";
   home.file.".config/herdr".source =
     config.lib.file.mkOutOfStoreSymlink "${dotfiles}/home/.config/herdr";
-
-  # Claude settings: base settings from the repo merged with any extra permissions
-  # from ~/.config/dotfiles/local.nix (see README "Local configuration").
-  home.file.".claude/settings.json".text =
-    let
-      base = builtins.fromJSON (builtins.readFile ./home/.claude/settings.json);
-      extraPerms = if localConfig != null
-                   then localConfig.claude.extraAllowPermissions or []
-                   else [];
-      merged = base // {
-        permissions = base.permissions // {
-          allow = base.permissions.allow ++ extraPerms;
-        };
-      };
-    in builtins.toJSON merged;
+  home.file.".claude/settings.json".source =
+    config.lib.file.mkOutOfStoreSymlink "${dotfiles}/home/.claude/settings.json";
 
   # Keep Pi's credential and runtime state local by linking only authored files and directories.
   home.file.".pi/agent/themes".source =

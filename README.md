@@ -134,8 +134,13 @@ If you don't use it, just remove it from `brews` in your copy.
 
 Personal values (NAS address, folder paths, extra Claude permissions) live outside the repo
 in `~/.config/dotfiles/local.nix`, so a public fork stays clean.
-When the file is absent the config still builds; features that depend on it
-(photos mount agent, photos export agent, podman agent, extra Claude permissions) are simply disabled.
+When the file is absent the config still builds and the personal features are disabled.
+Each section is optional on its own, so a partial file only enables what it fully configures:
+
+- **photos-mount** needs all four `nas` values.
+- **photos-export** needs all four `nas` values plus `folders.immichApp`.
+- **podman-login** needs both `folders` values.
+- **Extra Claude permissions** need a non-empty `claude.extraAllowPermissions` list.
 
 Create the directory and file once, then fill in your own values:
 
@@ -149,7 +154,7 @@ Template (copy to `~/.config/dotfiles/local.nix`):
 {
   nas = {
     host = "nas.local";           # NAS hostname or IP
-    photosShare = "Photos";       # SMB share name for the photos share
+    photosShare = "PhotoShare";   # SMB share name for the photos share
     photosUser = "photo-user";    # NAS account for the photos share
     photosMountPath = "/Users/you/Photos"; # local mount point (full path)
   };
@@ -158,7 +163,7 @@ Template (copy to `~/.config/dotfiles/local.nix`):
     teslaMate = "/Users/you/Documents/teslamate"; # TeslaMate compose directory
   };
   claude = {
-    # Extra Claude Code allow-permissions added on top of the base settings.
+    # Extra Claude Code allow-permissions, written to managed settings (see below).
     # Example: [ ''Edit(path:"**/my-infra/main.tf")'' ]
     extraAllowPermissions = [];
   };
@@ -167,10 +172,18 @@ Template (copy to `~/.config/dotfiles/local.nix`):
 
 After editing the file, run `./rebuild.sh` to apply.
 
+`~/.claude/settings.json` stays a symlink into this repo, so Claude Code can still write to it.
+Extra permissions go to Claude Code's machine-wide managed settings instead:
+when `claude.extraAllowPermissions` is non-empty, activation writes
+`/Library/Application Support/ClaudeCode/managed-settings.json` as `{"permissions":{"allow":[...]}}`.
+Claude Code merges those rules with your user settings.
+When the list is absent or empty, activation writes nothing, so delete that file by hand
+if you later remove all extra permissions.
+
 ## NAS photo mount and export
 
 Two optional launchd user agents manage the NAS photo workflow.
-They are enabled when `~/.config/dotfiles/local.nix` is present (see **Local configuration** above).
+They are enabled by the `nas` and `folders` values in `~/.config/dotfiles/local.nix` (see **Local configuration** above).
 
 - **photos-mount** runs at login, waits up to 60 seconds for a network default route,
   then mounts the configured NAS photo share at the configured mount path using
@@ -181,7 +194,7 @@ They are enabled when `~/.config/dotfiles/local.nix` is present (see **Local con
   already mounted), then executes `<immichApp>/scripts/export_photos.sh`, logging to
   `~/Library/Logs/photos-export.log`.
 
-The Photos mount uses a dedicated NAS user (write access to the Photos share only),
+The Photos mount uses a dedicated NAS user (write access to the photos share only),
 with its credential in the Keychain. Immich uses its own separate read-only NAS user.
 
 ### One-time osxphotos install
@@ -208,7 +221,7 @@ xcode-select --install
 Before the mount will work, connect once via Finder:
 
 1. In Finder, press `Cmd+K` (Go > Connect to Server).
-2. Enter `smb://nas.local/Photos` (substituting your configured `nas.host` and `nas.photosShare`) and click Connect.
+2. Enter `smb://nas.local/PhotoShare` (substituting your configured `nas.host` and `nas.photosShare`) and click Connect.
 3. Enter your configured `nas.photosUser` and the share password.
 4. Tick **"Remember this password in my keychain"** before clicking Connect.
 5. Eject the volume in Finder (or `diskutil unmount <mount-path>`). The Keychain entry stays saved,

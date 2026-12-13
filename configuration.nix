@@ -1,8 +1,14 @@
-{ user, localConfig, pkgs, ... }:
+{ user, localConfig, lib, pkgs, ... }:
 
 let
-  # Photos mount and export agents - only constructed when localConfig is present.
-  photosAgents = if localConfig == null then {} else
+  nas = localConfig.nas or {};
+  folders = localConfig.folders or {};
+  extraAllowPermissions = localConfig.claude.extraAllowPermissions or [];
+
+  hasPhotosMount = lib.all (k: nas ? ${k}) [ "host" "photosShare" "photosUser" "photosMountPath" ];
+
+  # Photos mount and export agents - only constructed when local.nix has the nas values.
+  photosAgents = lib.optionalAttrs hasPhotosMount (
     let
       # NetFSMountURLSync is the same API Finder uses to mount network shares.
       # Passing nil for user and password delegates credential lookup to NetFS,
@@ -12,11 +18,20 @@ let
       # UIOption=NoUI makes a missing Keychain entry fail fast instead of prompting.
       # Reference: NetFS.framework NetFSMountURLSync(3), available since macOS 10.6.
       # Requires /usr/bin/swift (Xcode Command Line Tools).
+      # Arguments: <user> <host> <share> <mount path>.
       netfsMountHelper = pkgs.writeText "photos-netfs-mount.swift" ''
         import Foundation
         import NetFS
-        let server = URL(string: "smb://${localConfig.nas.photosUser}@${localConfig.nas.host}/${localConfig.nas.photosShare}")!
-        let mountAt = URL(fileURLWithPath: "${localConfig.nas.photosMountPath}")
+        let args = CommandLine.arguments
+        var components = URLComponents()
+        components.scheme = "smb"
+        components.user = args[1]
+        components.host = args[2]
+        components.path = "/" + args[3]
+        guard let server = components.url else {
+          fputs("Invalid SMB URL components\n", stderr); exit(1)
+        }
+        let mountAt = URL(fileURLWithPath: args[4])
         // nil user/password -> NetFS reads the matching Keychain entry; no secret in args or env
         let openOptions = NSMutableDictionary()
         openOptions["UIOption"] = "NoUI"
@@ -36,7 +51,7 @@ let
           waited=$((waited + 5))
         done
 
-        mount_point="${localConfig.nas.photosMountPath}"
+        mount_point=${lib.escapeShellArg nas.photosMountPath}
 
         if [ ! -d "$mount_point" ]; then
           mkdir -p "$mount_point"
@@ -48,7 +63,8 @@ let
         fi
 
         # Mount via NetFS API (reads Keychain; no password in args, env, or logs).
-        /usr/bin/swift ${netfsMountHelper}
+        /usr/bin/swift ${netfsMountHelper} \
+          ${lib.escapeShellArgs [ nas.photosUser nas.host nas.photosShare ]} "$mount_point"
       '';
     in
     {
@@ -61,12 +77,12 @@ let
           StandardErrorPath = "/Users/${user}/Library/Logs/photos-mount.log";
         };
       };
-
+    } // lib.optionalAttrs (folders ? immichApp) {
       photos-export = {
         script = ''
           export PATH="/Users/${user}/.local/bin:/etc/profiles/per-user/${user}/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
           ${photosMount} >>"/Users/${user}/Library/Logs/photos-mount.log" 2>&1 || true
-          exec ${localConfig.folders.immichApp}/scripts/export_photos.sh
+          exec ${lib.escapeShellArg "${folders.immichApp}/scripts/export_photos.sh"}
         '';
         serviceConfig = {
           StartCalendarInterval = [{ Hour = 2; Minute = 0; }];
@@ -74,10 +90,10 @@ let
           StandardErrorPath = "/Users/${user}/Library/Logs/photos-export.log";
         };
       };
-    };
+    });
 
-  # Podman startup agent - only constructed when localConfig is present.
-  podmanAgent = if localConfig == null then {} else {
+  # Podman startup agent - only constructed when local.nix has both compose folders.
+  podmanAgent = lib.optionalAttrs (folders ? teslaMate && folders ? immichApp) {
     podman-login = {
       script = ''
         export PATH="/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -85,7 +101,7 @@ let
         podman machine start 2>&1 || echo "podman machine start exited non-zero, continuing"
 
         echo "Starting TeslaMate..."
-        ( cd ${localConfig.folders.teslaMate} && podman-compose up -d 2>&1 ) || \
+        ( cd ${lib.escapeShellArg folders.teslaMate} && podman-compose up -d 2>&1 ) || \
           echo "TeslaMate failed to start, continuing"
 
         waited=0
@@ -100,7 +116,7 @@ let
         fi
 
         echo "Starting Immich..."
-        ( cd ${localConfig.folders.immichApp} && podman-compose up -d 2>&1 ) || \
+        ( cd ${lib.escapeShellArg folders.immichApp} && podman-compose up -d 2>&1 ) || \
           echo "Immich failed to start, continuing"
       '';
       serviceConfig = {
@@ -111,6 +127,10 @@ let
       };
     };
   };
+
+  # Claude Code machine-wide managed settings, merged with ~/.claude/settings.json.
+  claudeManagedSettings = pkgs.writeText "claude-managed-settings.json"
+    (builtins.toJSON { permissions.allow = extraAllowPermissions; });
 in
 
 {
@@ -151,6 +171,9 @@ in
   };
   system.activationScripts.extraActivation.text = ''
     sudo -u ${user} defaults -currentHost write com.apple.screensaver idleTime -int 300
+  '' + lib.optionalString (extraAllowPermissions != []) ''
+    mkdir -p "/Library/Application Support/ClaudeCode"
+    install -m 0644 ${claudeManagedSettings} "/Library/Application Support/ClaudeCode/managed-settings.json"
   '';
 
   nix-homebrew = {
